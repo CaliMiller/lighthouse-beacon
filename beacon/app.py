@@ -298,6 +298,16 @@ def put_settings(data: dict = Body(...)):
             clean["youtube_client_config"] = json.dumps(youtube.parse_client_config(clean["youtube_client_config"]))
         except ValueError as e:
             raise HTTPException(400, str(e))
+    if "llm_timeout_minutes" in clean:
+        try:
+            minutes = int(clean["llm_timeout_minutes"])
+        except (TypeError, ValueError):
+            minutes = 0
+        if not 1 <= minutes <= writer.MAX_TIMEOUT_MINUTES:
+            raise HTTPException(400, f"AI timeout must be a whole number from 1 to {writer.MAX_TIMEOUT_MINUTES} minutes")
+        clean["llm_timeout_minutes"] = str(minutes)
+    if clean.get("llm_thinking", "default") not in writer.THINKING:
+        raise HTTPException(400, f"Model thinking must be one of: {', '.join(writer.THINKING)}")
     model = (clean.get("llm_model") or "").strip()
     if model:
         saved = [m for m in db.get_setting("llm_saved_models").splitlines() if m.strip() and m != model]

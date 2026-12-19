@@ -319,6 +319,9 @@ async function loadSettings() {
         <div class="hint" id="modelHint"></div></div>
       ${F("llm_api_key", "API key", "password")}
       ${F("llm_base_url", "Base URL (OpenAI-compatible only — e.g. http://ollama:11434/v1)")}
+      ${F("llm_timeout_minutes", "AI timeout (minutes per reply, OpenAI-compatible only)", "number")}
+      <div>${F("llm_thinking", "Model thinking (OpenAI-compatible only)", "select:default|off|low|medium|high")}
+        <div class="hint">Lower is faster. If the model doesn't support the setting, Beacon uses its default.</div></div>
       ${F("llm_web_search", "Let the AI search the web too (Anthropic only)", "check", "full")}
       <div class="full"><button type="button" id="testLlm">Test AI connection</button>
         <span class="hint">Save settings first. The first test can take a minute while a local model loads.</span></div>

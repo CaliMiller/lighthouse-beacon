@@ -112,6 +112,8 @@ Small models handle that far more reliably than one huge request.
 - **Context length.** Set `OLLAMA_CONTEXT_LENGTH=16384` (or more) in Ollama's service settings.
   Beacon sends 10,000+ tokens of headlines, and Ollama's default silently cuts most of them off.
 - **Network.** Set `OLLAMA_HOST=0.0.0.0:11434` so Beacon's container can reach Ollama.
+- **Slow or thinking models.** In **Settings → AI writer**, lower **Model thinking** for faster
+  replies, or raise **AI timeout** (15 minutes per reply by default).
 - **Check the GPU.** `ollama ps` should show `100% GPU`. If it says CPU, the GPU driver isn't
   working inside that VM or container.
 
@@ -150,6 +152,7 @@ clause break onto an extra card, and the preview warns you when that will happen
 | Symptom | Where to look |
 |---|---|
 | A news run finds 0 topics | Open the **last AI reply** link in the status bar to see exactly what the AI returned |
+| "The AI server didn't finish" | The reply took longer than **AI timeout**. Raise it, lower **Model thinking**, or use a faster model |
 | "The AI server hung up" | The model crashed or ran out of memory. On the Ollama host, check `journalctl -u ollama` and `ollama ps` |
 | A video didn't reach Anthias | Read that video's log on the **Published** tab. It says whether Anthias was off in Settings, asked for a login, redirected to another address, or rejected the file |
 | The Anthias playlist order changed | Beacon puts your order back after each upload; set where new videos go in Settings → Anthias. Other tools that add assets through the Anthias API hit [Anthias #3455](https://github.com/Screenly/Anthias/issues/3455) |

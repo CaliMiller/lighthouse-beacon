@@ -10,6 +10,14 @@
   or less are left.
 - Beacon remembers the names of auto-deleted topics for 30 days, so the AI still skips topics
   you've recently seen or declined.
+- **AI timeout** (Settings → AI writer): how long to wait for each reply from an OpenAI-compatible
+  server, from 1 to 240 minutes. The default is still 15.
+- **Model thinking** (Settings → AI writer): turn a reasoning model's thinking off, or set it to low,
+  medium or high. If the model doesn't support the setting, Beacon falls back to its default.
+
+### Changed
+- Timeouts now say what happened and what to change, instead of showing a raw `ReadTimeout`.
+- **Test AI connection** gives thinking models room to answer, and says so if they only think.
 
 ## v1.1.0 — 2026-11-17
 

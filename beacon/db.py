@@ -36,6 +36,8 @@ DEFAULT_SETTINGS = {
     "llm_api_key": "",
     "llm_model": "claude-sonnet-5-5",
     "llm_base_url": "",                   # only for openai-compatible (Ollama, LM Studio, OpenAI)
+    "llm_timeout_minutes": "15",          # openai-compatible only: longest wait for one reply
+    "llm_thinking": "default",            # openai-compatible only: default | off | low | medium | high
     "llm_web_search": "1",                # anthropic only: let the model search the web too
     "llm_saved_models": "",               # newline list of model names used before (for the dropdown)
     "feeds": DEFAULT_FEEDS,

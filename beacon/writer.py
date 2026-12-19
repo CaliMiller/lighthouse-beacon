@@ -155,6 +155,18 @@ SCHEMA = {
 }
 
 
+MAX_TIMEOUT_MINUTES = 240
+# Settings value -> OpenAI "reasoning_effort" (None = don't send it, so the model uses its own default)
+THINKING = {"default": None, "off": "none", "low": "low", "medium": "medium", "high": "high"}
+
+
+def _timeout_minutes(s):
+    try:
+        return min(MAX_TIMEOUT_MINUTES, max(1, int(s.get("llm_timeout_minutes") or 15)))
+    except ValueError:
+        return 15
+
+
 def _call_openai(s, prompt, system=SYSTEM, max_tokens=None, json_mode=False):
     base = (s.get("llm_base_url") or "https://api.openai.com/v1").rstrip("/")
     headers = {"content-type": "application/json"}
@@ -168,11 +180,21 @@ def _call_openai(s, prompt, system=SYSTEM, max_tokens=None, json_mode=False):
     if json_mode:
         schema = json_mode if isinstance(json_mode, dict) else SCHEMA
         body["response_format"] = {"type": "json_schema", "json_schema": {"name": "reply", "schema": schema}}
+    effort = THINKING.get(s.get("llm_thinking") or "default")
+    if effort:
+        body["reasoning_effort"] = effort
+    minutes = _timeout_minutes(s)
     last = None
-    for attempt in range(4):  # local servers sometimes drop the first request while loading a model
+    for attempt in range(6):  # local servers sometimes drop the first request while loading a model
         try:
             r = httpx.post(base + "/chat/completions", headers=headers, json=body,
-                           timeout=httpx.Timeout(900, connect=15))
+                           timeout=httpx.Timeout(minutes * 60, connect=15))
+            if r.status_code in (400, 422) and "reasoning_effort" in body and (
+                    "response_format" not in body or re.search(r"reasoning|effort|think", r.text, re.I)):
+                # model or server doesn't support this thinking level: use its default
+                log.warning("AI server rejected thinking level %r, using the model's default: %s", effort, r.text[:200])
+                body.pop("reasoning_effort")
+                continue
             if r.status_code in (400, 422) and "response_format" in body:
                 # server doesn't support schemas: fall back to plain JSON mode, then to none
                 body["response_format"] = {"type": "json_object"} if body["response_format"]["type"] != "json_object" else None
@@ -182,6 +204,14 @@ def _call_openai(s, prompt, system=SYSTEM, max_tokens=None, json_mode=False):
             if r.status_code >= 400:
                 raise RuntimeError(f"AI server returned {r.status_code}: {r.text[:300]}")
             return r.json()["choices"][0]["message"]["content"] or ""
+        except httpx.ReadTimeout:
+            raise RuntimeError(
+                f"The AI server didn't finish within {minutes} minute(s). Raise the AI timeout, turn down "
+                "Model thinking, or pick a faster model (Settings → AI writer).") from None
+        except httpx.ConnectTimeout:
+            raise RuntimeError(
+                f"Couldn't reach the AI server at {base} within 15 seconds. Check the Base URL and that "
+                "the server is running.") from None
         except (httpx.RemoteProtocolError, httpx.ReadError) as e:
             last = e
             log.warning("AI server dropped the connection (attempt %d): %s", attempt + 1, e)
@@ -193,7 +223,9 @@ def _call_openai(s, prompt, system=SYSTEM, max_tokens=None, json_mode=False):
 def test_connection(s):
     """Tiny round-trip so Settings can show whether the AI is reachable and working."""
     if s["llm_provider"] == "openai":
-        out = _call_openai(s, 'Reply with exactly: {"ok": true}', system="You are a test endpoint.", max_tokens=20)
+        out = _call_openai(s, 'Reply with exactly: {"ok": true}', system="You are a test endpoint.", max_tokens=512)
+        if not re.sub(r"<think>.*?(</think>|$)", "", out, flags=re.S | re.I).strip():
+            out = "(nothing: it used the whole test reply thinking. Try turning down Model thinking.)"
     else:
         r = httpx.post((s.get("llm_base_url") or "https://api.anthropic.com").rstrip("/") + "/v1/messages",
                        headers={"x-api-key": s["llm_api_key"], "anthropic-version": "2023-06-01"},
