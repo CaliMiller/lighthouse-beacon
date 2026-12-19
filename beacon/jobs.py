@@ -28,6 +28,7 @@ def run_fetch():
             raise RuntimeError("No LLM API key set (Settings → AI)")
         heads = news.fetch_headlines(s["feeds"].splitlines())
         issues = writer.generate(s, heads, db.recent_topics())
+        auto_delete()
         for it in issues:
             db.add_issue(it)
         msg = f"{len(heads)} headlines → {len(issues)} topic{'' if len(issues) == 1 else 's'}"
@@ -50,10 +51,22 @@ def schedule():
     scheduler.remove_all_jobs()
     scheduler.add_job(run_fetch, "cron", hour=int(hh), minute=int(mm),
                       timezone=s.get("timezone") or "America/Indiana/Indianapolis", id="daily_fetch")
-    scheduler.add_job(cleanup, "cron", hour=3, minute=17, id="cleanup")
+    scheduler.add_job(cleanup, "cron", minute=17, id="cleanup")   # hourly
+
+
+def auto_delete():
+    try:
+        n = db.purge_stale(int(db.get_setting("auto_delete_days") or 0))
+        if n:
+            log.info("auto-deleted %d stale pending/declined topic(s)", n)
+        return n
+    except Exception:
+        log.exception("auto-delete failed")
+        return 0
 
 
 def cleanup():
+    auto_delete()
     days = int(db.get_setting("keep_days") or 30)
     cutoff = time.time() - days * 86400
     for f in os.listdir(db.VIDEO_DIR):
@@ -181,6 +194,7 @@ def _worker():
 
 
 def start():
+    auto_delete()
     schedule()
     scheduler.start()
     threading.Thread(target=_worker, daemon=True).start()

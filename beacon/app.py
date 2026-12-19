@@ -277,7 +277,8 @@ def status():
         font = render.find_font(db.get_setting("font_path"))
     except FileNotFoundError:
         font = ""
-    return {"version": __version__, "fetching": jobs._fetch_lock.locked(), "queue": jobs._q.qsize(), "runs": db.last_runs(),
+    return {"version": __version__, "auto_delete_days": int(db.get_setting("auto_delete_days") or 0),
+            "fetching": jobs._fetch_lock.locked(), "queue": jobs._q.qsize(), "runs": db.last_runs(),
             "next_fetch": nxt.next_run_time.isoformat() if nxt and nxt.next_run_time else None, "font": font}
 
 

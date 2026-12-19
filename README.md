@@ -65,6 +65,9 @@ name at the top of the dashboard.
    on shelbylight.house. Add one feed per line, and put `#` in front of a line to switch that feed
    off.
 3. **Schedule.** The default is 06:00 Indianapolis time. **Fetch news now** works at any time.
+   Pending and declined topics are **auto-deleted after 7 days without changes**, so they don't pile
+   up while you're away. Set the number of days here, or 0 to keep them forever. Each card shows how
+   long it has left, and saving an edit or moving a topic restarts its clock.
 4. **Anthias.** Enter the player address (for example `http://192.168.1.60`), plus the username
    and password if you turned on Anthias's login. Check **Send approved videos to Anthias**, then
    click **Test connection**. Videos stay in the playlist for 7 days by default.

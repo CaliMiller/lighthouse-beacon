@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Auto-delete for pending and declined topics, after 7 days without changes by default
+  (Settings → Schedule; 0 turns it off). It runs hourly and after each news fetch. Saving an edit
+  or moving a topic restarts its clock, and published topics are never auto-deleted.
+- A countdown on each Review and Declined card ("auto-deletes in 3 days"), in amber when two days
+  or less are left.
+- Beacon remembers the names of auto-deleted topics for 30 days, so the AI still skips topics
+  you've recently seen or declined.
+
 ## v1.1.0 — 2026-11-17
 
 ### Added

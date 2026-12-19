@@ -4,7 +4,7 @@ import os
 import sqlite3
 import threading
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 DATA_DIR = os.environ.get("BEACON_DATA", "/var/lib/lighthouse-beacon")
 DB_PATH = os.path.join(DATA_DIR, "beacon.db")
@@ -60,6 +60,7 @@ DEFAULT_SETTINGS = {
     "youtube_description": "From The Shelby Lighthouse — a shining beacon for democracy. https://shelbylight.house",
     "font_path": "",                      # override; otherwise auto-detect Arial Black
     "keep_days": "30",
+    "auto_delete_days": "7",              # delete untouched pending/declined topics after N days (0 = never)
 }
 
 
@@ -87,6 +88,8 @@ def init():
             position INTEGER DEFAULT 0,
             text_en TEXT DEFAULT '', text_es TEXT DEFAULT '',
             selected INTEGER DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS topic_history (   -- labels of auto-deleted topics, so the AI won't repeat them
+            topic TEXT, created TEXT);
         CREATE TABLE IF NOT EXISTS runs (
             id INTEGER PRIMARY KEY AUTOINCREMENT, started TEXT, finished TEXT,
             ok INTEGER, message TEXT);
@@ -149,10 +152,28 @@ def list_issues(statuses):
 
 
 def recent_topics(days=10):
+    """Topic labels from the last few days, including ones auto-deleted since."""
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
     with conn() as c:
-        rows = c.execute("SELECT topic FROM issues WHERE created >= datetime('now', ?) ORDER BY id DESC",
-                         (f"-{int(days)} days",)).fetchall()
+        rows = c.execute("SELECT topic FROM issues WHERE created >= ? "
+                         "UNION SELECT topic FROM topic_history WHERE created >= ?", (since, since)).fetchall()
     return [r["topic"] for r in rows]
+
+
+def purge_stale(days):
+    """Delete pending/declined topics nobody has touched for `days` days. Returns how many."""
+    if days <= 0:
+        return 0
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
+    keep_history = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat(timespec="seconds")
+    with conn() as c:
+        rows = c.execute("SELECT id, topic, created FROM issues WHERE status IN ('pending', 'declined') "
+                         "AND COALESCE(NULLIF(updated, ''), created) < ?", (cutoff,)).fetchall()
+        for r in rows:
+            c.execute("INSERT INTO topic_history(topic, created) VALUES(?, ?)", (r["topic"], r["created"]))
+            c.execute("DELETE FROM issues WHERE id=?", (r["id"],))
+        c.execute("DELETE FROM topic_history WHERE created < ?", (keep_history,))
+    return len(rows)
 
 
 def add_issue(issue: dict):

@@ -2,6 +2,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 let view = "pending";
+let autoDeleteDays = 0;          // from /api/status; 0 = auto-delete off
 let picked = new Set();          // ids of topics ticked for a bulk action (survives auto-refresh)
 
 async function api(path, opts = {}) {
@@ -28,6 +29,10 @@ function toast(msg, ms = 3500) {
 async function refreshStatus() {
   try {
     const s = await api("/api/status");
+    if (s.auto_delete_days !== autoDeleteDays) {
+      autoDeleteDays = s.auto_delete_days;
+      if (view === "pending" || view === "declined") updateExpiry();
+    }
     const last = s.runs[0];
     const parts = [];
     if (s.fetching) parts.push("⏳ Fetching news…");
@@ -86,6 +91,7 @@ function issueHTML(it) {
       <input type="checkbox" class="pick" aria-label="Select this topic" ${picked.has(it.id) ? "checked" : ""}
         ${busy ? 'disabled title="Busy — wait until it finishes"' : ""}>
       <input class="topic" value="${esc(it.topic)}" ${editable ? "" : "readonly"}>
+      ${["pending", "declined"].includes(it.status) ? `<span class="expires" data-updated="${esc(it.updated || it.created)}"></span>` : ""}
       <span class="badge ${esc(it.status)}">${esc(it.status)}</span>
     </div>
     ${it.summary ? `<div class="summary">${esc(it.summary)}</div>` : ""}
@@ -263,6 +269,18 @@ $("#main").addEventListener("change", e => {
   updateBulk();
 });
 
+function updateExpiry() {
+  $$(".expires").forEach(el => {
+    if (!autoDeleteDays) { el.textContent = ""; return; }
+    const left = new Date(el.dataset.updated).getTime() + autoDeleteDays * 864e5 - Date.now();
+    const days = Math.max(0, Math.ceil(left / 864e5));
+    el.textContent = left <= 864e5 ? "auto-deletes within a day" : `auto-deletes in ${days} days`;
+    el.classList.toggle("soon", left <= 2 * 864e5);
+    el.title = "Pending and declined topics are deleted after " + autoDeleteDays +
+      " days without changes. Saving an edit or moving a topic restarts the clock. (Settings → Schedule)";
+  });
+}
+
 function emptyCheck() {
   if (!$$("#main .card").length) $("#main").innerHTML = `<div class="empty">${view === "pending" ? "Nothing to review. Hit “Fetch news now” or wait for the morning run." : "Nothing here yet."}</div>`;
 }
@@ -276,6 +294,7 @@ async function load() {
     ? bulkBar("top") + items.map(issueHTML).join("") + bulkBar("bottom") : "";
   $$("#main .card").forEach(wire);
   updateBulk();
+  updateExpiry();
   emptyCheck();
 }
 
@@ -312,6 +331,7 @@ async function loadSettings() {
       ${F("fetch_time", "Daily fetch time (24h)", "time")}
       ${F("timezone", "Time zone (IANA)")}
       ${F("keep_days", "Delete local MP4s after (days)", "number")}
+      ${F("auto_delete_days", "Auto-delete pending and declined topics after (days, 0 = never)", "number")}
     </div></section>
     <section><h2>Anthias</h2><div class="grid">
       ${F("anthias_enabled", "Send approved videos to Anthias", "check", "full")}
