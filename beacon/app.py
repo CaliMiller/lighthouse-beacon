@@ -8,10 +8,11 @@ import tempfile
 import threading
 
 from fastapi import Body, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, anthias, db, jobs, render, writer, youtube
+from . import __version__, anthias, backgrounds, db, jobs, render, writer, youtube
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 HERE = os.path.dirname(__file__)
@@ -104,6 +105,9 @@ def _save(iid, data):
             fields[k] = str(data[k])
     if "duration" in data:
         fields["duration"] = max(5, min(600, int(data["duration"])))
+    if "background_id" in data:
+        bid = int(data["background_id"] or 0)
+        fields["background_id"] = bid if bid and db.get_background(bid) else 0
     if "yt_tags" in data:
         tags = data["yt_tags"]
         fields["yt_tags"] = [t.strip() for t in (tags.split(",") if isinstance(tags, str) else tags) if t.strip()]
@@ -235,8 +239,10 @@ def preview(data: dict = Body(...)):
     except FileNotFoundError as e:
         raise HTTPException(400, str(e))
     text = (data.get("text") or "").strip() or " "
+    bg = backgrounds.usable(int(data.get("background_id") or 0))
     with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
-        n = render.preview_png(text, font, tmp.name)
+        n = render.preview_png(text, font, tmp.name, backgrounds.thumb_path(bg) if bg else None,
+                               _dim(data.get("dim", bg["dim"])) if bg else 0)
     body = open(tmp.name, "rb").read()
     os.remove(tmp.name)
     return Response(body, media_type="image/png", headers={"X-Card-Count": str(n)})
@@ -253,6 +259,75 @@ def card_count(data: dict = Body(...)):
         return {"cards": n, "recommended": writer.recommend_duration(n)}
     n = len(render.layout_cards(data.get("texts", []), font))
     return {"cards": n, "recommended": writer.recommend_duration(n)}
+
+
+# ---------- looping backgrounds ----------
+def _dim(value):
+    try:
+        return max(0, min(90, int(value)))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Darken must be a number from 0 to 90")
+
+
+def _background(bid):
+    bg = db.get_background(bid)
+    if not bg:
+        raise HTTPException(404, "No such background")
+    return bg
+
+
+@app.get("/api/backgrounds")
+def list_backgrounds():
+    return db.list_backgrounds()
+
+
+@app.post("/api/backgrounds")
+async def upload_background(request: Request, name: str = ""):
+    """The request body is the video itself. It goes straight to the data disk, because a form
+    upload would first pass through /tmp, which is held in memory on Debian 13."""
+    too_big = HTTPException(413, f"That file is too big. The limit is {backgrounds.MAX_BYTES // 1024 ** 2} MB.")
+    size = int(request.headers.get("content-length") or 0)
+    if size > backgrounds.MAX_BYTES:
+        raise too_big
+    if not backgrounds.room_for(size):
+        raise HTTPException(507, "There isn't enough free disk space for that file")
+    tmp = backgrounds.temp_path()
+    try:
+        got = 0
+        with open(tmp, "wb") as f:
+            async for chunk in request.stream():
+                got += len(chunk)
+                if got > backgrounds.MAX_BYTES:
+                    raise too_big
+                f.write(chunk)
+        return await run_in_threadpool(backgrounds.add, tmp, name)
+    except backgrounds.BadVideo as e:
+        raise HTTPException(400, str(e))
+    finally:
+        if os.path.isfile(tmp):
+            os.remove(tmp)
+
+
+@app.put("/api/backgrounds/{bid}")
+def save_background(bid: int, data: dict = Body(...)):
+    bg = _background(bid)
+    db.update_background(bid, str(data.get("name", bg["name"])).strip()[:80] or bg["name"], _dim(data.get("dim", bg["dim"])))
+    return db.get_background(bid)
+
+
+@app.delete("/api/backgrounds/{bid}")
+def delete_background(bid: int):
+    backgrounds.delete(_background(bid))
+    return {"ok": True}
+
+
+@app.get("/api/backgrounds/{bid}/{kind}")
+def background_file(bid: int, kind: str):
+    bg = _background(bid)
+    path = {"video": backgrounds.video_path, "thumb": backgrounds.thumb_path}.get(kind, lambda b: "")(bg)
+    if not os.path.isfile(path):
+        raise HTTPException(404, "No such file")
+    return FileResponse(path)
 
 
 # ---------- runs ----------

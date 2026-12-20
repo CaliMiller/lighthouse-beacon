@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Added
+- **Backgrounds** tab: upload looping videos and pick one for any topic's title cards. Black is still
+  the default. Each has a **Darken by** slider (50% to start), and text over a video gets a black
+  outline.
 - Auto-delete for pending and declined topics, after 7 days without changes by default
   (Settings → Schedule; 0 turns it off). It runs hourly and after each news fetch. Saving an edit
   or moving a topic restarts its clock, and published topics are never auto-deleted.

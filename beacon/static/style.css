@@ -51,7 +51,11 @@ label { color: var(--muted); font-size: 13px; display: block; margin-bottom: 4px
 .line .tools { display: flex; flex-direction: column; gap: 4px; }
 .line .tools button { padding: 4px 9px; font-size: 13px; }
 .es { border-style: dashed; }
-.row { display: grid; grid-template-columns: 160px 1fr 1fr; gap: 12px; margin-top: 8px; }
+.bgs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 18px; }
+.bg label { margin-top: 10px; }
+.bg video { margin-top: 0; aspect-ratio: 16 / 9; }
+.bg input[type=range] { padding: 0; accent-color: var(--accent); }
+.row { display: grid; grid-template-columns: 150px 170px 1fr 1fr; gap: 12px; margin-top: 8px; }
 .foot { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; align-items: center; }
 .foot .spacer { flex: 1; }
 .hint { color: var(--muted); font-size: 12px; margin-top: 4px; }

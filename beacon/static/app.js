@@ -3,11 +3,12 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 let view = "pending";
 let autoDeleteDays = 0;          // from /api/status; 0 = auto-delete off
+let backgrounds = [];            // looping videos that can go behind the text
 let picked = new Set();          // ids of topics ticked for a bulk action (survives auto-refresh)
 
 async function api(path, opts = {}) {
   const o = { headers: {}, ...opts };
-  if (o.body && typeof o.body !== "string" && !(o.body instanceof FormData)) {
+  if (o.body && typeof o.body !== "string" && !(o.body instanceof FormData) && !(o.body instanceof Blob)) {
     o.body = JSON.stringify(o.body); o.headers["content-type"] = "application/json";
   }
   const r = await fetch(path, o);
@@ -100,6 +101,9 @@ function issueHTML(it) {
     <div class="row">
       <div><label>Length (seconds)</label><input type="number" class="duration" min="5" max="600" value="${it.duration}" ${editable ? "" : "readonly"}>
         <div class="hint rec"></div></div>
+      <div><label>Background</label><select class="background" ${editable ? "" : "disabled"}>
+        <option value="0">Black</option>
+        ${backgrounds.map(b => `<option value="${b.id}" ${b.id === it.background_id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></div>
       <div><label>YouTube title</label><input class="yt_title" value="${esc(it.yt_title)}" ${editable ? "" : "readonly"}></div>
       <div><label>YouTube tags (comma separated)</label><input class="yt_tags" value="${esc((it.yt_tags || []).join(", "))}" ${editable ? "" : "readonly"}></div>
     </div>
@@ -116,6 +120,7 @@ function collect(card) {
   return {
     topic: $(".topic", card).value,
     duration: +$(".duration", card).value || 30,
+    background_id: +$(".background", card).value,
     yt_title: $(".yt_title", card).value,
     yt_tags: $(".yt_tags", card).value,
     bilingual: $(".bilingual", card)?.checked || false,
@@ -160,7 +165,7 @@ function wire(card) {
       if (b.classList.contains("pv")) {
         const ta = $(".es:not(.hidden)", line);
         const text = e.shiftKey && ta ? ta.value : $(".en", line).value;
-        const r = await api("/api/preview", { method: "POST", body: { text } });
+        const r = await api("/api/preview", { method: "POST", body: { text, background_id: +$(".background", card).value } });
         $("#previewImg").src = URL.createObjectURL(await r.blob());
         const n = +r.headers.get("X-Card-Count");
         $("#previewNote").textContent = n > 1 ? `This line is long — it will be split across ${n} cards (first shown).` : "Shift-click 👁 to preview the Spanish line.";
@@ -287,7 +292,9 @@ function emptyCheck() {
 
 async function load() {
   if (view === "settings") return loadSettings();
-  const items = await api(`/api/issues?view=${view}`);
+  if (view === "backgrounds") return loadBackgrounds();
+  let items;
+  [items, backgrounds] = await Promise.all([api(`/api/issues?view=${view}`), api("/api/backgrounds")]);
   const ids = new Set(items.map(i => i.id));
   picked = new Set([...picked].filter(id => ids.has(id)));
   $("#main").innerHTML = items.length
@@ -296,6 +303,56 @@ async function load() {
   updateBulk();
   updateExpiry();
   emptyCheck();
+}
+
+// ---------- backgrounds ----------
+async function loadBackgrounds() {
+  backgrounds = await api("/api/backgrounds");
+  $("#main").innerHTML = `
+    <section class="card">
+      <label for="bgFile">Upload a looping video (MP4 or MOV, up to 2 minutes and 1 GB)</label>
+      <div class="foot"><input type="file" id="bgFile" accept="video/*"><button type="button" class="primary" id="bgUpload">Upload</button></div>
+      <div class="hint">Beacon crops it to 1920×1080 and removes the sound. Pick it under “Background” on any topic; topics use black unless you do.</div>
+    </section>
+    <div class="bgs">${backgrounds.map(b => `
+      <section class="card bg" data-id="${b.id}">
+        <video loop muted playsinline controls preload="none" poster="/api/backgrounds/${b.id}/thumb" src="/api/backgrounds/${b.id}/video"></video>
+        <label>Name</label><input class="bg-name" maxlength="80" value="${esc(b.name)}">
+        <label>Darken by <span class="bg-val"></span></label>
+        <input type="range" class="bg-dim" min="0" max="90" step="5" value="${b.dim}">
+        <div class="foot"><button class="bg-save">Save</button><button class="bg-preview ghost">👁 Preview</button>
+          <span class="hint">${b.seconds.toFixed(1)} s loop</span><span class="spacer"></span><button class="bg-delete danger">Delete</button></div>
+      </section>`).join("")}</div>`;
+  $("#bgUpload").onclick = async e => {
+    const file = $("#bgFile").files[0]; if (!file) return toast("Choose a video first");
+    e.target.disabled = true; toast("Uploading and converting… this can take a few minutes", 600000);
+    try {
+      await api(`/api/backgrounds?name=${encodeURIComponent(file.name.replace(/\.[^.]+$/, ""))}`, { method: "POST", body: file });
+      toast("Background added"); if (view === "backgrounds") loadBackgrounds();
+    } catch (err) { toast("⚠️ " + err.message, 9000); e.target.disabled = false; }
+  };
+  $$(".bg").forEach(card => {
+    const id = +card.dataset.id, dim = $(".bg-dim", card);
+    const show = () => { $(".bg-val", card).textContent = `${dim.value}%`; $("video", card).style.filter = `brightness(${1 - dim.value / 100})`; };
+    dim.oninput = show; show();
+    card.onclick = async e => {
+      const b = e.target.closest("button"); if (!b) return;
+      try {
+        if (b.classList.contains("bg-save")) {
+          await api(`/api/backgrounds/${id}`, { method: "PUT", body: { name: $(".bg-name", card).value, dim: +dim.value } });
+          toast("Saved. Videos you've already published don't change.");
+        } else if (b.classList.contains("bg-preview")) {
+          const r = await api("/api/preview", { method: "POST", body: { text: "The quick brown fox votes in every election", background_id: id, dim: +dim.value } });
+          $("#previewImg").src = URL.createObjectURL(await r.blob());
+          $("#previewNote").textContent = "How a title card looks on this background.";
+          $("#modal").classList.remove("hidden");
+        } else if (b.classList.contains("bg-delete")) {
+          if (!confirm("Delete this background? Topics still using it go back to black. Finished videos keep it.")) return;
+          await api(`/api/backgrounds/${id}`, { method: "DELETE" }); toast("Deleted"); loadBackgrounds();
+        }
+      } catch (err) { toast("⚠️ " + err.message, 6000); }
+    };
+  });
 }
 
 // ---------- settings ----------

@@ -12,6 +12,7 @@ your YouTube channel.
 - ✍️ **AI writer.** Claude, or a local model through Ollama, writes 5 one-liners per topic: one straight headline, the rest jokes. English and Spanish for topics like immigration
 - 🗂️ **Review dashboard.** Every line is an editable text box. Pick lines, reorder them, preview the actual card, set the video length
 - 🎬 **Title-card videos.** White Arial Black on black, 1920×1080 H.264 MP4, no sound, sized to read from 50 ft on a 50″ TV. Long lines split onto extra cards automatically
+- 🌈 **Looping backgrounds.** Upload your own videos and put one behind a topic's text when black feels too plain
 - 📺 **Anthias.** New videos join the playlist at the end without disturbing your order
 - ▶️ **YouTube.** Public uploads with title, tags, description and sources
 - 🏠 **Proxmox one-liner.** Creates and sets up its own LXC container
@@ -132,6 +133,12 @@ Small models handle that far more reliably than one huge request.
   - **📺 Send to Anthias** re-sends that video to Anthias only.
   - **↻ Re-run publish** renders again and re-uploads everywhere, YouTube included.
 - **+ My own message** makes a card from your own text, without the AI.
+- **Backgrounds** holds your looping videos (MP4 or MOV, up to 2 minutes and 1 GB). Beacon converts
+  each one to silent 1080p when you upload it.
+  - Pick one under **Background** on a topic. Every topic is plain black unless you change it.
+  - **Darken by** tones a video down (50% to start), so the text stays readable and the sign stays
+    gentle at night. The text also gets a black outline.
+  - Multi-card videos keep the background playing smoothly behind all the cards.
 - **Bulk actions.** Tick the box next to each topic's name, or use **Select all** / **Select none**
   in the bar at the top or bottom of the list:
   - **Review:** **Decline selected**.
@@ -168,6 +175,7 @@ MP4s are deleted after 30 days; copies in Anthias and on YouTube aren't affected
 beacon/app.py        web UI + API (FastAPI)          beacon/render.py   cards + ffmpeg
 beacon/news.py       RSS fetching                    beacon/anthias.py  Anthias API v2 upload
 beacon/writer.py     AI prompts + reply parsing      beacon/youtube.py  OAuth + upload
+beacon/backgrounds.py  looping background videos
 beacon/jobs.py       daily schedule + publish queue  beacon/db.py       SQLite storage
 install/install.sh   Debian installer                install/proxmox-lxc.sh  Proxmox host helper
 ```

@@ -83,7 +83,8 @@ def init():
             status TEXT DEFAULT 'pending',   -- pending|declined|queued|rendering|rendered|done|error
             duration INTEGER DEFAULT 30,
             video_path TEXT DEFAULT '', anthias_id TEXT DEFAULT '', youtube_id TEXT DEFAULT '',
-            log TEXT DEFAULT '', created TEXT, updated TEXT);
+            log TEXT DEFAULT '', created TEXT, updated TEXT,
+            background_id INTEGER DEFAULT 0);   -- 0 = plain black
         CREATE TABLE IF NOT EXISTS cards (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             issue_id INTEGER REFERENCES issues(id) ON DELETE CASCADE,
@@ -92,10 +93,15 @@ def init():
             selected INTEGER DEFAULT 0);
         CREATE TABLE IF NOT EXISTS topic_history (   -- labels of auto-deleted topics, so the AI won't repeat them
             topic TEXT, created TEXT);
+        CREATE TABLE IF NOT EXISTS backgrounds (     -- looping videos behind the text; files are in backgrounds/
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT, file TEXT, seconds REAL, dim INTEGER DEFAULT 50, created TEXT);
         CREATE TABLE IF NOT EXISTS runs (
             id INTEGER PRIMARY KEY AUTOINCREMENT, started TEXT, finished TEXT,
             ok INTEGER, message TEXT);
         """)
+        if "background_id" not in {r["name"] for r in c.execute("PRAGMA table_info(issues)")}:
+            c.execute("ALTER TABLE issues ADD COLUMN background_id INTEGER DEFAULT 0")
         for k, v in DEFAULT_SETTINGS.items():
             c.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (k, v))
 
@@ -218,6 +224,37 @@ def replace_cards(issue_id, cards):
             c.execute("INSERT INTO cards(issue_id,position,text_en,text_es,selected) VALUES(?,?,?,?,?)",
                       (issue_id, i, cd.get("text_en", "").strip(), (cd.get("text_es") or "").strip(),
                        1 if cd.get("selected") else 0))
+
+
+# ---------- looping backgrounds ----------
+def list_backgrounds():
+    with conn() as c:
+        return [dict(r) for r in c.execute("SELECT * FROM backgrounds ORDER BY name COLLATE NOCASE, id")]
+
+
+def get_background(background_id):
+    with conn() as c:
+        r = c.execute("SELECT * FROM backgrounds WHERE id=?", (background_id,)).fetchone()
+    return dict(r) if r else None
+
+
+def add_background(name, file, seconds, dim):
+    with conn() as c:
+        cur = c.execute("INSERT INTO backgrounds(name,file,seconds,dim,created) VALUES(?,?,?,?,?)",
+                        (name, file, seconds, dim, now()))
+        bid = cur.lastrowid
+    return get_background(bid)
+
+
+def update_background(background_id, name, dim):
+    with conn() as c:
+        c.execute("UPDATE backgrounds SET name=?, dim=? WHERE id=?", (name, dim, background_id))
+
+
+def delete_background(background_id):
+    with conn() as c:
+        c.execute("UPDATE issues SET background_id=0 WHERE background_id=?", (background_id,))
+        c.execute("DELETE FROM backgrounds WHERE id=?", (background_id,))
 
 
 def log_run(started, ok, message):

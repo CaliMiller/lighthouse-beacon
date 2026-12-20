@@ -9,7 +9,7 @@ from datetime import datetime
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
-from . import anthias, db, news, render, writer, youtube
+from . import anthias, backgrounds, db, news, render, writer, youtube
 
 log = logging.getLogger("beacon.jobs")
 _q: "queue.Queue[int]" = queue.Queue()
@@ -96,14 +96,25 @@ def _slug(t):
     return re.sub(r"[^a-z0-9]+", "-", t.lower()).strip("-")[:50] or "topic"
 
 
+def _render(issue_id, issue, s):
+    """Render a topic's video. Returns (path, number of cards, seconds per card)."""
+    font = render.find_font(s.get("font_path", ""))
+    out = os.path.join(db.VIDEO_DIR, f"{datetime.now():%Y%m%d}-{issue_id}-{_slug(issue['topic'])}.mp4")
+    bg = backgrounds.usable(issue["background_id"])
+    if issue["background_id"] and not bg:
+        db.append_log(issue_id, "The chosen background is missing, so this one is on black")
+    n, per = render.render_video(render.card_texts(issue), issue["duration"], font, out,
+                                 backgrounds.video_path(bg) if bg else None, bg["dim"] if bg else 0)
+    if bg:
+        db.append_log(issue_id, f"Background: {bg['name']} ({bg['dim']}% darker)")
+    return out, n, per
+
+
 def process(issue_id):
     s = db.get_settings()
     issue = db.get_issue(issue_id)
     db.update_issue(issue_id, status="rendering")
-    font = render.find_font(s.get("font_path", ""))
-    texts = render.card_texts(issue)
-    out = os.path.join(db.VIDEO_DIR, f"{datetime.now():%Y%m%d}-{issue_id}-{_slug(issue['topic'])}.mp4")
-    n, per = render.render_video(texts, issue["duration"], font, out)
+    out, n, per = _render(issue_id, issue, s)
     db.update_issue(issue_id, video_path=out, status="rendered")
     db.append_log(issue_id, f"Rendered {n} card(s), {per:.1f}s each → {os.path.basename(out)}")
 
@@ -126,10 +137,7 @@ def ensure_video(issue_id):
     issue = db.get_issue(issue_id)
     if issue["video_path"] and os.path.isfile(issue["video_path"]):
         return issue["video_path"]
-    s = db.get_settings()
-    font = render.find_font(s.get("font_path", ""))
-    out = os.path.join(db.VIDEO_DIR, f"{datetime.now():%Y%m%d}-{issue_id}-{_slug(issue['topic'])}.mp4")
-    n, per = render.render_video(render.card_texts(issue), issue["duration"], font, out)
+    out, n, _ = _render(issue_id, issue, db.get_settings())
     db.update_issue(issue_id, video_path=out)
     db.append_log(issue_id, f"Video file was gone, so it was rendered again ({n} card(s))")
     return out
@@ -194,6 +202,7 @@ def _worker():
 
 
 def start():
+    backgrounds.clean_temp()
     auto_delete()
     schedule()
     scheduler.start()

@@ -1,4 +1,6 @@
-"""Render title cards (white Arial Black on black) and encode a silent 1080p H.264 MP4.
+"""Render title cards (white Arial Black) and encode a silent 1080p H.264 MP4.
+
+The background is black, or a darkened looping video that plays on behind every card.
 
 Readability: a 50" 16:9 TV is ~24.5" tall, so 1080 px ≈ 44 px per inch. Common signage
 guidance is ~1" of letter height per 25-30 ft for comfortable reading, so at 50 ft we want
@@ -112,15 +114,21 @@ def layout_cards(texts, font_path):
     return cards
 
 
-def draw_card(size, lines, font_path, out_path):
-    img = Image.new("RGB", (W, H), "black")
+def draw_card(size, lines, font_path, out_path, backdrop=None):
+    """backdrop: None for black, "clear" for transparent, or a 1920x1080 RGB image."""
+    if backdrop == "clear":
+        img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    else:
+        img = backdrop.copy() if backdrop else Image.new("RGB", (W, H), "black")
+    # Over a picture, a black edge keeps the letters readable from the street.
+    edge = {"stroke_width": max(4, size // 24), "stroke_fill": "black"} if backdrop else {}
     d = ImageDraw.Draw(img)
     font = ImageFont.truetype(font_path, size)
     line_h = size * LINE_SPACING
     total = line_h * len(lines)
     y = (H - total) / 2 + (line_h - size) / 2
     for line in lines:
-        d.text((W / 2, y + size / 2), line, font=font, fill="white", anchor="mm")
+        d.text((W / 2, y + size / 2), line, font=font, fill="white", anchor="mm", **edge)
         y += line_h
     img.save(out_path)
 
@@ -137,14 +145,20 @@ def card_texts(issue):
     return texts
 
 
-def preview_png(text, font_path, out_path):
+def preview_png(text, font_path, out_path, still=None, dim=0):
+    """still: a frame of the background video, darkened here by dim percent as the render does."""
     cards = layout_cards([text], font_path)
-    _, size, lines = cards[0]
-    draw_card(size, lines, font_path, out_path)
+    size, lines = cards[0][1:] if cards else (MIN_SIZE, [])
+    backdrop = None
+    if still:
+        keep = (100 - dim) / 100
+        backdrop = Image.open(still).convert("RGB").resize((W, H)).point(lambda v: int(v * keep))
+    draw_card(size, lines, font_path, out_path, backdrop)
     return len(cards)
 
 
-def render_video(texts, duration, font_path, out_path):
+def render_video(texts, duration, font_path, out_path, background=None, dim=0):
+    """background: path to a looping 1080p30 video, or None for black. dim: percent darker."""
     cards = layout_cards(texts, font_path)
     if not cards:
         raise ValueError("no text to render")
@@ -153,12 +167,20 @@ def render_video(texts, duration, font_path, out_path):
         args = ["ffmpeg", "-y", "-loglevel", "error"]
         for i, (_, size, lines) in enumerate(cards):
             p = os.path.join(tmp, f"card{i:02d}.png")
-            draw_card(size, lines, font_path, p)
+            draw_card(size, lines, font_path, p, "clear" if background else None)
             args += ["-loop", "1", "-framerate", str(FPS), "-t", f"{per:.3f}", "-i", p]
         n = len(cards)
-        filt = "".join(f"[{i}:v]" for i in range(n)) + f"concat=n={n}:v=1:a=0,format=yuv420p[v]"
-        args += ["-filter_complex", filt, "-map", "[v]", "-an",
-                 "-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage", "-crf", "20",
+        cards_in = "".join(f"[{i}:v]" for i in range(n)) + f"concat=n={n}:v=1:a=0"
+        if background:
+            args += ["-stream_loop", "-1", "-i", background]
+            keep = (100 - dim) / 100     # scale brightness towards video black (16) and colour towards grey (128)
+            filt = (f"{cards_in}[text];"
+                    f"[{n}:v]lutyuv=y='16+(val-16)*{keep}':u='128+(val-128)*{keep}':v='128+(val-128)*{keep}'[bg];"
+                    f"[bg][text]overlay=shortest=1:format=yuv420,format=yuv420p[v]")
+        else:
+            filt = f"{cards_in},format=yuv420p[v]"
+        args += ["-filter_complex", filt, "-map", "[v]", "-an", "-t", f"{per * n:.3f}",
+                 "-c:v", "libx264", "-preset", "veryfast", *([] if background else ["-tune", "stillimage"]), "-crf", "20",
                  "-r", str(FPS), "-g", str(FPS * 2), "-profile:v", "high", "-level", "4.1",
                  "-movflags", "+faststart", "-f", "mp4", out_path + ".part"]
         res = subprocess.run(args, capture_output=True, text=True)
